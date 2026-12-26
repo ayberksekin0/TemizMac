@@ -7,6 +7,70 @@ final class OverlayWindow: NSWindow {
     override var canBecomeMain: Bool { true }
 }
 
+final class NonActivatingOverlayPanel: NSPanel {
+    override var canBecomeKey: Bool { false }
+    override var canBecomeMain: Bool { false }
+}
+
+struct PreLockCountdownBannerView: View {
+    @ObservedObject var blocker: InputBlocker
+    var onCancel: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "pawprint.fill")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundColor(.mint)
+
+                Text("Şeffaf Kilit")
+                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                    .foregroundColor(.white)
+
+                Text("\(blocker.preLockCountdownSeconds) sn")
+                    .font(.system(size: 13, weight: .bold, design: .monospaced))
+                    .foregroundColor(.black)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 2)
+                    .background(Capsule().fill(Color.mint))
+
+                Text("sonra devreye girecek")
+                    .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                    .foregroundColor(.white.opacity(0.82))
+            }
+
+            Button(action: onCancel) {
+                Text("İptal")
+                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                    .foregroundColor(.white)
+                    .padding(.horizontal, 11)
+                    .padding(.vertical, 5)
+                    .background(
+                        Capsule()
+                            .fill(Color.white.opacity(0.16))
+                            .overlay(
+                                Capsule()
+                                    .stroke(Color.white.opacity(0.25), lineWidth: 1)
+                            )
+                    )
+            }
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 9)
+        .background(
+            Capsule()
+                .fill(Color(red: 0.05, green: 0.07, blue: 0.11).opacity(0.92))
+                .overlay(
+                    Capsule()
+                        .stroke(Color.mint.opacity(0.55), lineWidth: 1.2)
+                )
+                .shadow(color: Color.black.opacity(0.35), radius: 10, y: 4)
+        )
+        .padding(12)
+    }
+}
+
 final class TrackpadTouchCaptureView: NSView {
     override var acceptsFirstResponder: Bool { true }
 
@@ -48,7 +112,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var mainWindow: NSWindow?
     private var statusItem: NSStatusItem?
     private var reminderMenuHeaderItem: NSMenuItem?
-    private var overlayWindows: [OverlayWindow] = []
+    private var overlayWindows: [NSWindow] = []
+    private var countdownPanel: NonActivatingOverlayPanel?
     private var hotKeyRef: EventHotKeyRef?
     private var eventHandlerRef: EventHandlerRef?
 
@@ -63,9 +128,21 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         blocker.onLockStateChanged = { [weak self] locked in
             guard let self = self else { return }
             if locked {
+                self.hidePreLockCountdownBanner()
                 self.showOverlayWindows()
             } else {
                 self.hideOverlayWindows()
+            }
+        }
+
+        blocker.onPreLockCountdownChanged = { [weak self] countingDown in
+            guard let self = self else { return }
+            if countingDown {
+                // Immediately hide TemizMac settings window so user can freely open/fullscreen their video or app
+                self.mainWindow?.orderOut(nil)
+                self.showPreLockCountdownBanner()
+            } else {
+                self.hidePreLockCountdownBanner()
             }
         }
 
@@ -85,7 +162,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
-        if !blocker.isLocked {
+        if !blocker.isLocked && !blocker.isCountingDownToLock {
             showMainWindow()
         }
         return true
@@ -267,6 +344,57 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.terminate(nil)
     }
 
+    // MARK: - Floating Pre-Lock Countdown Banner (Non-Activating)
+
+    private func showPreLockCountdownBanner() {
+        hidePreLockCountdownBanner()
+
+        guard let screen = NSScreen.main ?? NSScreen.screens.first else { return }
+
+        let bannerView = PreLockCountdownBannerView(blocker: blocker) { [weak self] in
+            self?.blocker.cancelPreLockCountdown()
+            self?.showMainWindow()
+        }
+        let hostingView = NSHostingView(rootView: bannerView)
+        hostingView.wantsLayer = true
+        hostingView.layer?.backgroundColor = NSColor.clear.cgColor
+
+        let panelSize = NSSize(width: 440, height: 68)
+        let originX = screen.frame.midX - panelSize.width / 2.0
+        let originY = screen.visibleFrame.maxY - panelSize.height - 8.0
+        let panelFrame = NSRect(origin: NSPoint(x: originX, y: originY), size: panelSize)
+
+        let panel = NonActivatingOverlayPanel(
+            contentRect: panelFrame,
+            styleMask: [.borderless, .nonactivatingPanel],
+            backing: .buffered,
+            defer: false
+        )
+        panel.setFrame(panelFrame, display: true)
+        panel.backgroundColor = .clear
+        panel.isOpaque = false
+        panel.hasShadow = false
+        panel.hidesOnDeactivate = false
+        panel.isFloatingPanel = true
+        panel.level = .statusBar
+        panel.collectionBehavior = [
+            .canJoinAllSpaces,
+            .fullScreenAuxiliary,
+            .stationary,
+            .ignoresCycle
+        ]
+        panel.isReleasedWhenClosed = false
+        panel.contentView = hostingView
+        panel.orderFrontRegardless()
+        self.countdownPanel = panel
+    }
+
+    private func hidePreLockCountdownBanner() {
+        countdownPanel?.orderOut(nil)
+        countdownPanel?.close()
+        countdownPanel = nil
+    }
+
     // MARK: - Full-Screen Overlay Windows (Opaque or Transparent)
 
     private func showOverlayWindows() {
@@ -274,9 +402,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let isTransparent = (blocker.screenMode == .transparentLock)
 
-        // Hide TemizMac's own settings window during Transparent Lock so user sees their video/work cleanly
-        let wasMainWindowVisible = mainWindow?.isVisible ?? false
-        if isTransparent && wasMainWindowVisible {
+        if isTransparent && (mainWindow?.isVisible ?? false) {
             mainWindow?.orderOut(nil)
         }
 
@@ -288,50 +414,79 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let overlayView = CleaningOverlayView(blocker: blocker, isPrimaryScreen: isPrimary)
             let rect = NSRect(origin: .zero, size: screen.frame.size)
 
-            let containerView = TrackpadTouchCaptureView(frame: rect)
-            let hostingView = NSHostingView(rootView: overlayView)
-            hostingView.frame = rect
-            hostingView.autoresizingMask = [.width, .height]
             if isTransparent {
-                containerView.wantsLayer = true
-                containerView.layer?.backgroundColor = NSColor.clear.cgColor
+                // Non-activating click-through panel so fullscreen video / active app never loses focus or switches Space!
+                let hostingView = NSHostingView(rootView: overlayView)
+                hostingView.frame = rect
+                hostingView.autoresizingMask = [.width, .height]
                 hostingView.wantsLayer = true
                 hostingView.layer?.backgroundColor = NSColor.clear.cgColor
-            }
-            containerView.addSubview(hostingView)
 
-            let window = OverlayWindow(
-                contentRect: screen.frame,
-                styleMask: [.borderless],
-                backing: .buffered,
-                defer: false
-            )
-            window.setFrame(screen.frame, display: true)
-            window.backgroundColor = isTransparent ? .clear : .black
-            window.isOpaque = !isTransparent
-            window.hasShadow = false
-            window.level = .screenSaver
-            window.collectionBehavior = [
-                .canJoinAllSpaces,
-                .fullScreenAuxiliary,
-                .stationary,
-                .ignoresCycle
-            ]
-            window.isReleasedWhenClosed = false
-            window.contentView = containerView
-
-            if isPrimary {
-                window.makeKeyAndOrderFront(nil)
-                window.makeFirstResponder(containerView)
+                let panel = NonActivatingOverlayPanel(
+                    contentRect: screen.frame,
+                    styleMask: [.borderless, .nonactivatingPanel],
+                    backing: .buffered,
+                    defer: false
+                )
+                panel.setFrame(screen.frame, display: true)
+                panel.backgroundColor = .clear
+                panel.isOpaque = false
+                panel.hasShadow = false
+                panel.hidesOnDeactivate = false
+                panel.ignoresMouseEvents = true
+                panel.level = .screenSaver
+                panel.collectionBehavior = [
+                    .canJoinAllSpaces,
+                    .fullScreenAuxiliary,
+                    .stationary,
+                    .ignoresCycle
+                ]
+                panel.isReleasedWhenClosed = false
+                panel.contentView = hostingView
+                panel.orderFrontRegardless()
+                overlayWindows.append(panel)
             } else {
-                window.orderFrontRegardless()
-            }
+                let containerView = TrackpadTouchCaptureView(frame: rect)
+                let hostingView = NSHostingView(rootView: overlayView)
+                hostingView.frame = rect
+                hostingView.autoresizingMask = [.width, .height]
+                containerView.addSubview(hostingView)
 
-            overlayWindows.append(window)
+                let window = OverlayWindow(
+                    contentRect: screen.frame,
+                    styleMask: [.borderless],
+                    backing: .buffered,
+                    defer: false
+                )
+                window.setFrame(screen.frame, display: true)
+                window.backgroundColor = .black
+                window.isOpaque = true
+                window.hasShadow = false
+                window.level = .screenSaver
+                window.collectionBehavior = [
+                    .canJoinAllSpaces,
+                    .fullScreenAuxiliary,
+                    .stationary,
+                    .ignoresCycle
+                ]
+                window.isReleasedWhenClosed = false
+                window.contentView = containerView
+
+                if isPrimary {
+                    window.makeKeyAndOrderFront(nil)
+                    window.makeFirstResponder(containerView)
+                } else {
+                    window.orderFrontRegardless()
+                }
+
+                overlayWindows.append(window)
+            }
         }
 
-        NSApp.activate(ignoringOtherApps: true)
-        overlayWindows.first?.makeKeyAndOrderFront(nil)
+        if !isTransparent {
+            NSApp.activate(ignoringOtherApps: true)
+            overlayWindows.first?.makeKeyAndOrderFront(nil)
+        }
     }
 
     private func hideOverlayWindows() {

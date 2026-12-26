@@ -17,7 +17,7 @@ Harici hiçbir kütüphane gerektirmez; doğrudan **Swift**, **SwiftUI**, **AppK
 - **3 Farklı Ekran ve Kilit Modu**
   1. **Klavye Haritası:** Simsiyah ekran üzerinde MacBook klavye ve touchpad yerleşimini gösterir. Bezle üzerinden geçtiğiniz her tuş ve **60 bölgeli (`10 × 6`)** gerçek `1:1` fiziksel koordinatlı touchpad ızgarası anlık olarak yeşil renkte işaretlenir.
   2. **Ekran Kontrol Işığı:** Ekran camındaki toz ve parmak izleri için **Simsiyah**, koyu lekeler ve çizikler için **Parlak Beyaz**, ölü piksel ve bulutlanma kontrolü için **Nötr Gri** tam ekran ışık sunar. Kilitliyken `Sol ⇧ + Sağ ⇧` tuşlarıyla renkler arasında geçiş yapılabilir.
-  3. **Şeffaf Kilit (Kedi / Çocuk / Film Modu):** Ekranı karartmadan ve açık pencereleri/videoları kaydırmadan tüm klavye, mouse ve touchpad girişlerini kilitler.
+  3. **Şeffaf Kilit (Kedi / Çocuk / Film Modu):** Ekranı karartmadan ve açık pencereleri/videoları kaydırmadan tüm klavye, mouse ve touchpad girişlerini **süresiz** olarak (siz çıkana kadar) kilitler. Başlatmadan önce istediğiniz uygulamayı veya tam ekran videoyu açabilmeniz için **5 sn / 10 sn / 15 sn / 30 sn** gecikmeli kilit sayacı sunar.
 
 - **Yanlışlıkla Tetiklenmeyen Güvenli Çıkış**
   - Sadece **`ESC`** tuşuna tek başına **2 saniye** basılı tutarak,

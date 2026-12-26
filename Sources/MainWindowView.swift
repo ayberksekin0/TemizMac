@@ -27,6 +27,8 @@ struct MainWindowView: View {
 
                 if blocker.screenMode == .inspectionLight {
                     inspectionColorBar
+                } else if blocker.screenMode == .transparentLock {
+                    transparentDelayBar
                 }
 
                 physicalChecklistSection
@@ -457,6 +459,67 @@ struct MainWindowView: View {
         .buttonStyle(.plain)
     }
 
+    // MARK: - Transparent Lock Start Delay Sub-Bar
+
+    private var transparentDelayBar: some View {
+        HStack(spacing: 10) {
+            HStack(spacing: 5) {
+                Image(systemName: "hourglass")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundColor(.mint)
+                Text("Gecikmeli Kilit:")
+                    .font(.system(size: 11.5, weight: .bold, design: .rounded))
+                    .foregroundColor(.white.opacity(0.82))
+            }
+
+            HStack(spacing: 5) {
+                ForEach(TransparentLockDelay.allCases) { delay in
+                    transparentDelayButton(delay)
+                }
+            }
+
+            Spacer()
+
+            Text("Uygulamayı açmanız için süre tanır")
+                .font(.system(size: 10.8, weight: .medium))
+                .foregroundColor(.white.opacity(0.48))
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 12)
+        .padding(.vertical, 9)
+        .background(
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Color.mint.opacity(0.07))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .stroke(Color.mint.opacity(0.26), lineWidth: 1)
+                )
+        )
+    }
+
+    private func transparentDelayButton(_ delay: TransparentLockDelay) -> some View {
+        let selected = blocker.transparentLockDelay == delay
+
+        return Button(action: {
+            blocker.transparentLockDelay = delay
+        }) {
+            Text(delay.title)
+                .font(.system(size: 11, weight: selected ? .bold : .medium, design: .rounded))
+                .foregroundColor(selected ? .white : .white.opacity(0.65))
+                .padding(.horizontal, 9)
+                .padding(.vertical, 4.5)
+                .background(
+                    Capsule()
+                        .fill(selected ? Color.mint.opacity(0.30) : Color.white.opacity(0.05))
+                        .overlay(
+                            Capsule()
+                                .stroke(selected ? Color.mint.opacity(0.75) : Color.white.opacity(0.1), lineWidth: 1)
+                        )
+                )
+        }
+        .buttonStyle(.plain)
+    }
+
     // MARK: - Camera & Port Mini Checklist
 
     private var physicalChecklistSection: some View {
@@ -551,7 +614,11 @@ struct MainWindowView: View {
         HStack(spacing: 12) {
             VStack(alignment: .leading, spacing: 7) {
                 sectionLabel(title: "OTOMATİK KİLİT AÇMA", icon: "timer")
-                customDurationPicker
+                if blocker.screenMode == .transparentLock {
+                    transparentUnlimitedDurationBadge
+                } else {
+                    customDurationPicker
+                }
             }
             .frame(maxWidth: .infinity)
 
@@ -561,6 +628,22 @@ struct MainWindowView: View {
             }
             .frame(maxWidth: .infinity)
         }
+    }
+
+    private var transparentUnlimitedDurationBadge: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "infinity")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundColor(.mint)
+            Text("Şeffaf Kilit'te Süresiz (Siz çıkana kadar)")
+                .font(.system(size: 11.2, weight: .semibold, design: .rounded))
+                .foregroundColor(.white.opacity(0.82))
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+        .padding(.horizontal, 8)
+        .background(pickerContainerBackground)
     }
 
     private var customDurationPicker: some View {
@@ -846,6 +929,10 @@ struct MainWindowView: View {
         case .inspectionLight:
             return "Ekran Kontrol Işığını & Kilidi Başlat"
         case .transparentLock:
+            let delaySec = blocker.transparentLockDelay.rawValue
+            if delaySec > 0 {
+                return "Şeffaf Kilidi Başlat (\(delaySec) sn sonra kilitlenir)"
+            }
             return "Şeffaf Kilidi Başlat (Kedi & Film Modu)"
         }
     }

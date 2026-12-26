@@ -187,6 +187,26 @@ enum AutoUnlockDuration: Int, CaseIterable, Identifiable {
     }
 }
 
+enum TransparentLockDelay: Int, CaseIterable, Identifiable {
+    case instant = 0
+    case fiveSec = 5
+    case tenSec = 10
+    case fifteenSec = 15
+    case thirtySec = 30
+
+    var id: Int { rawValue }
+
+    var title: String {
+        switch self {
+        case .instant: return "Hemen"
+        case .fiveSec: return "5 sn"
+        case .tenSec: return "10 sn"
+        case .fifteenSec: return "15 sn"
+        case .thirtySec: return "30 sn"
+        }
+    }
+}
+
 enum ReminderInterval: Int, CaseIterable, Identifiable {
     case off = 0
     case weekly = 7
@@ -253,17 +273,25 @@ final class InputBlocker: ObservableObject {
     private let lastCleanedKey = "temizmac.lastCleanedTimestamp"
     private let reminderDaysKey = "temizmac.reminderIntervalDays"
     private let checkedItemsKey = "temizmac.checkedPhysicalItems"
+    private let transparentDelayKey = "temizmac.transparentStartDelaySeconds"
     private static let crashRecoveryFKeyModeKey = "temizmac.crashRecoveryHIDFKeyMode"
 
     // MARK: - Published UI State
     @Published var isAccessibilityGranted: Bool = AXIsProcessTrusted()
     @Published var isLocked: Bool = false
     @Published var isPreparingLock: Bool = false
+    @Published var isCountingDownToLock: Bool = false
+    @Published var preLockCountdownSeconds: Int = 0
     @Published var justUnlocked: Bool = false
 
     @Published var screenMode: ScreenMode = .keyboardMap
     @Published var inspectionColor: InspectionColor = .black
     @Published var autoUnlockDuration: AutoUnlockDuration = .twoMin
+    @Published var transparentLockDelay: TransparentLockDelay = .tenSec {
+        didSet {
+            defaults.set(transparentLockDelay.rawValue, forKey: transparentDelayKey)
+        }
+    }
 
     @Published var hoveredMode: ScreenMode? = nil
     @Published var isStartHovered: Bool = false
@@ -298,6 +326,7 @@ final class InputBlocker: ObservableObject {
 
     // Callbacks
     var onLockStateChanged: ((Bool) -> Void)?
+    var onPreLockCountdownChanged: ((Bool) -> Void)?
     var onReminderStatusChanged: (() -> Void)?
 
     // MARK: - Event Tap & Hardware Interception State
@@ -310,6 +339,7 @@ final class InputBlocker: ObservableObject {
     private var reminderPollTimer: Timer?
     private var holdCheckTimer: Timer?
     private var countdownTimer: Timer?
+    private var preLockDelayTimer: Timer?
     private var mesaPollCounter: Int = 0
 
     private var isCursorHidden: Bool = false
@@ -368,6 +398,13 @@ final class InputBlocker: ObservableObject {
 
         if let savedItems = defaults.stringArray(forKey: checkedItemsKey) {
             checkedPhysicalItems = Set(savedItems)
+        }
+
+        if defaults.object(forKey: transparentDelayKey) != nil {
+            let rawDelay = defaults.integer(forKey: transparentDelayKey)
+            transparentLockDelay = TransparentLockDelay(rawValue: rawDelay) ?? .tenSec
+        } else {
+            transparentLockDelay = .tenSec
         }
 
         refreshReminderState()
@@ -509,6 +546,10 @@ final class InputBlocker: ObservableObject {
     // MARK: - Start & Stop Cleaning Mode
 
     func startCleaningMode(overrideMode: ScreenMode? = nil) {
+        if isCountingDownToLock {
+            cancelPreLockCountdown()
+            return
+        }
         guard !isLocked && !isPreparingLock else { return }
 
         if let overrideMode = overrideMode {
@@ -523,10 +564,54 @@ final class InputBlocker: ObservableObject {
         }
 
         errorMessage = nil
+
+        // Transparent Lock delayed start so user has time to open & fullscreen their app/video
+        if screenMode == .transparentLock && transparentLockDelay.rawValue > 0 {
+            beginPreLockCountdown(seconds: transparentLockDelay.rawValue)
+            return
+        }
+
         isPreparingLock = true
 
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
             self?.engageLock()
+        }
+    }
+
+    private func beginPreLockCountdown(seconds: Int) {
+        preLockDelayTimer?.invalidate()
+        preLockCountdownSeconds = seconds
+        isCountingDownToLock = true
+        onPreLockCountdownChanged?(true)
+
+        let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] t in
+            guard let self = self, self.isCountingDownToLock else {
+                t.invalidate()
+                return
+            }
+            if self.preLockCountdownSeconds <= 1 {
+                t.invalidate()
+                self.preLockDelayTimer = nil
+                self.preLockCountdownSeconds = 0
+                self.isCountingDownToLock = false
+                self.onPreLockCountdownChanged?(false)
+                NSSound(named: NSSound.Name("Tink"))?.play()
+                self.engageLock()
+            } else {
+                self.preLockCountdownSeconds -= 1
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        preLockDelayTimer = timer
+    }
+
+    func cancelPreLockCountdown() {
+        preLockDelayTimer?.invalidate()
+        preLockDelayTimer = nil
+        preLockCountdownSeconds = 0
+        if isCountingDownToLock {
+            isCountingDownToLock = false
+            onPreLockCountdownChanged?(false)
         }
     }
 
@@ -654,6 +739,7 @@ final class InputBlocker: ObservableObject {
     }
 
     func stopCleaningModeImmediate() {
+        cancelPreLockCountdown()
         holdCheckTimer?.invalidate()
         holdCheckTimer = nil
         countdownTimer?.invalidate()
@@ -795,6 +881,11 @@ final class InputBlocker: ObservableObject {
 
     private func startAutoUnlockCountdown() {
         countdownTimer?.invalidate()
+        // Transparent Lock is always unlimited (stays locked until user explicitly exits)
+        if screenMode == .transparentLock {
+            remainingSeconds = nil
+            return
+        }
         let seconds = autoUnlockDuration.rawValue
         guard seconds > 0 else {
             remainingSeconds = nil
