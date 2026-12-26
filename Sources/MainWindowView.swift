@@ -463,29 +463,31 @@ struct MainWindowView: View {
 
     private var transparentDelayBar: some View {
         HStack(spacing: 10) {
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
                 Image(systemName: "hourglass")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(.mint)
-                Text("Gecikmeli Kilit:")
+                Text("Kilit Gecikmesi:")
                     .font(.system(size: 11.5, weight: .bold, design: .rounded))
-                    .foregroundColor(.white.opacity(0.82))
+                    .foregroundColor(.white.opacity(0.85))
             }
+            .fixedSize()
 
-            HStack(spacing: 5) {
+            HStack(spacing: 6) {
                 ForEach(TransparentLockDelay.allCases) { delay in
                     transparentDelayButton(delay)
                 }
             }
+            .fixedSize()
 
-            Spacer()
+            Spacer(minLength: 6)
 
-            Text("Uygulamayı açmanız için süre tanır")
-                .font(.system(size: 10.8, weight: .medium))
-                .foregroundColor(.white.opacity(0.48))
+            Text("Video / uygulama açma süresi")
+                .font(.system(size: 11, weight: .medium))
+                .foregroundColor(.white.opacity(0.45))
                 .lineLimit(1)
         }
-        .padding(.horizontal, 12)
+        .padding(.horizontal, 13)
         .padding(.vertical, 9)
         .background(
             RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -504,10 +506,11 @@ struct MainWindowView: View {
             blocker.transparentLockDelay = delay
         }) {
             Text(delay.title)
-                .font(.system(size: 11, weight: selected ? .bold : .medium, design: .rounded))
-                .foregroundColor(selected ? .white : .white.opacity(0.65))
-                .padding(.horizontal, 9)
-                .padding(.vertical, 4.5)
+                .font(.system(size: 11.5, weight: selected ? .bold : .medium, design: .rounded))
+                .foregroundColor(selected ? .white : .white.opacity(0.68))
+                .fixedSize(horizontal: true, vertical: false)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
                 .background(
                     Capsule()
                         .fill(selected ? Color.mint.opacity(0.30) : Color.white.opacity(0.05))

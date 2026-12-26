@@ -188,7 +188,7 @@ enum AutoUnlockDuration: Int, CaseIterable, Identifiable {
 }
 
 enum TransparentLockDelay: Int, CaseIterable, Identifiable {
-    case instant = 0
+    case threeSec = 3
     case fiveSec = 5
     case tenSec = 10
     case fifteenSec = 15
@@ -197,13 +197,7 @@ enum TransparentLockDelay: Int, CaseIterable, Identifiable {
     var id: Int { rawValue }
 
     var title: String {
-        switch self {
-        case .instant: return "Hemen"
-        case .fiveSec: return "5 sn"
-        case .tenSec: return "10 sn"
-        case .fifteenSec: return "15 sn"
-        case .thirtySec: return "30 sn"
-        }
+        "\(rawValue) sn"
     }
 }
 
