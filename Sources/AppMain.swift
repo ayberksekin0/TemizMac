@@ -292,6 +292,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let hostingView = NSHostingView(rootView: overlayView)
             hostingView.frame = rect
             hostingView.autoresizingMask = [.width, .height]
+            if isTransparent {
+                containerView.wantsLayer = true
+                containerView.layer?.backgroundColor = NSColor.clear.cgColor
+                hostingView.wantsLayer = true
+                hostingView.layer?.backgroundColor = NSColor.clear.cgColor
+            }
             containerView.addSubview(hostingView)
 
             let window = OverlayWindow(

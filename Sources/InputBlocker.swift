@@ -253,6 +253,7 @@ final class InputBlocker: ObservableObject {
     private let lastCleanedKey = "temizmac.lastCleanedTimestamp"
     private let reminderDaysKey = "temizmac.reminderIntervalDays"
     private let checkedItemsKey = "temizmac.checkedPhysicalItems"
+    private static let crashRecoveryFKeyModeKey = "temizmac.crashRecoveryHIDFKeyMode"
 
     // MARK: - Published UI State
     @Published var isAccessibilityGranted: Bool = AXIsProcessTrusted()
@@ -335,6 +336,7 @@ final class InputBlocker: ObservableObject {
     private let shiftColorCycleHoldSeconds: TimeInterval = 0.35
 
     private init() {
+        Self.recoverHardwareStateIfNeeded()
         loadPersistedState()
         startPermissionPolling()
         startReminderPolling()
@@ -607,10 +609,10 @@ final class InputBlocker: ObservableObject {
         hideCursorIfNeeded()
 
         if screenMode == .transparentLock {
-            NSApp.presentationOptions = [
-                .disableProcessSwitching,
-                .disableHideApplication
-            ]
+            // Do NOT pass .disableProcessSwitching without .hideDock and .hideMenuBar:
+            // AppKit throws NSInvalidArgumentException (SIGABRT) if .disableProcessSwitching is set without hiding both Dock and Menu Bar.
+            // CGEventTap at kCGHIDEventTap already intercepts Cmd+Tab, gestures, clicks, and all keys while keeping Dock & Menu Bar visible.
+            NSApp.presentationOptions = []
         } else {
             NSApp.presentationOptions = [
                 .hideDock,
@@ -1074,6 +1076,9 @@ final class InputBlocker: ObservableObject {
                 } else {
                     savedHIDFKeyMode = 0
                 }
+                if UserDefaults.standard.object(forKey: crashRecoveryFKeyModeKey) == nil {
+                    UserDefaults.standard.set(savedHIDFKeyMode ?? 0, forKey: crashRecoveryFKeyModeKey)
+                }
                 IOHIDSetCFTypeParameter(connect, key, NSNumber(value: 1))
                 IOServiceClose(connect)
             }
@@ -1090,8 +1095,11 @@ final class InputBlocker: ObservableObject {
         guard isHardwareTopRowRemapped else { return }
         isHardwareTopRowRemapped = false
 
-        let restoreMode = savedHIDFKeyMode ?? 0
+        let restoreMode = savedHIDFKeyMode
+            ?? (UserDefaults.standard.object(forKey: crashRecoveryFKeyModeKey) as? Int)
+            ?? 0
         savedHIDFKeyMode = nil
+        UserDefaults.standard.removeObject(forKey: crashRecoveryFKeyModeKey)
 
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(kIOHIDSystemClass))
         if service != 0 {
@@ -1133,6 +1141,23 @@ final class InputBlocker: ObservableObject {
         }
     }
 
+    private static func recoverHardwareStateIfNeeded() {
+        let saved = (UserDefaults.standard.object(forKey: crashRecoveryFKeyModeKey) as? Int) ?? 0
+        UserDefaults.standard.removeObject(forKey: crashRecoveryFKeyModeKey)
+
+        let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching(kIOHIDSystemClass))
+        if service != 0 {
+            var connect: io_connect_t = 0
+            if IOServiceOpen(service, mach_task_self_, UInt32(kIOHIDParamConnectType), &connect) == KERN_SUCCESS {
+                let key = "HIDFKeyMode" as CFString
+                IOHIDSetCFTypeParameter(connect, key, NSNumber(value: saved))
+                IOServiceClose(connect)
+            }
+            IOObjectRelease(service)
+        }
+        runHidutilMapping("{\"UserKeyMapping\":[]}")
+    }
+
     private func installCrashSafetyHandlers() {
         signal(SIGINT) { _ in
             InputBlocker.restoreTopRowHardwareInterception()
@@ -1143,6 +1168,10 @@ final class InputBlocker: ObservableObject {
             InputBlocker.restoreTopRowHardwareInterception()
             CGAssociateMouseAndMouseCursorPosition(1)
             exit(0)
+        }
+        signal(SIGABRT) { _ in
+            InputBlocker.restoreTopRowHardwareInterception()
+            CGAssociateMouseAndMouseCursorPosition(1)
         }
     }
 
@@ -1180,7 +1209,7 @@ private func inputBlockerEventTapCallback(
     // Allow raw NSEventTypeGesture (29) to reach our frontmost OverlayWindow's TrackpadTouchCaptureView
     // so AppKit delivers true 1:1 hardware NSTouch.normalizedPosition coordinates!
     // All action events (clicks, scrollWheel=22, magnify=30, swipe=31, rotate=18, pressure=34, keys) are still swallowed below.
-    if type.rawValue == 29 {
+    if type.rawValue == 29 && blocker.screenMode == .keyboardMap {
         return Unmanaged.passUnretained(event)
     }
 
