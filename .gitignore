@@ -1,0 +1,19 @@
+# Build outputs
+build/
+*.app/
+*.icns
+*.iconset/
+
+# macOS system files
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# Swift / Xcode
+.build/
+.swiftpm/
+DerivedData/
+xcuserdata/
+*.xcscmblueprint
+*.xccheckout
